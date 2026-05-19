@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NDA Red Flag Analyzer</title>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ink: #1a1714;
+    --ink-muted: #6b6560;
+    --ink-faint: #aca8a2;
+    --parchment: #f7f4ef;
+    --parchment-dark: #ede9e2;
+    --rule: #ddd8d0;
+    --red: #c0392b;
+    --red-light: #fdf0ee;
+    --red-mid: #f4c5bf;
+    --amber: #c07a1a;
+    --amber-light: #fdf6ec;
+    --green: #2a7a4b;
+    --green-light: #edf7f2;
+    --panel-w: 400px;
+    --header-h: 56px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Instrument Sans', sans-serif;
+    background: var(--parchment);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── HEADER ── */
+  header {
+    height: var(--header-h);
+    background: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    border-bottom: 2px solid #333;
+  }
+  .logo {
+    font-family: 'Libre Baskerville', serif;
+    font-size: 15px;
+    color: #fff;
+    letter-spacing: 0.04em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-badge {
+    background: var(--red);
+    color: #fff;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    padding: 2px 7px;
+    letter-spacing: 0.08em;
+    font-weight: 500;
+  }
+  .header-meta {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    letter-spacing: 0.06em;
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .workspace {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    height: calc(100vh - var(--header-h));
+  }
+
+  /* ── LEFT COLUMN ── */
+  .left-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-right: 1px solid var(--rule);
+  }
+
+  .toolbar {
+    padding: 16px 28px;
+    background: var(--parchment-dark);
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .toolbar-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    flex: 1;
+  }
+  .btn {
+    font-family: 'Instrument Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 18px;
+    border: none;
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.02em;
+  }
+  .btn-primary {
+    background: var(--ink);
+    color: #fff;
+  }
+  .btn-primary:hover { background: #333; }
+  .btn-ghost {
+    background: transparent;
+    color: var(--ink-muted);
+    border: 1px solid var(--rule);
+  }
+  .btn-ghost:hover { border-color: var(--ink-muted); color: var(--ink); }
+
+  /* ── TEXTAREA / OUTPUT ── */
+  .editor-wrap {
+    flex: 1;
+    overflow-y: auto;
+    padding: 28px;
+    position: relative;
+  }
+
+  textarea#nda-input {
+    width: 100%;
+    height: 100%;
+    min-height: 500px;
+    font-family: 'Libre Baskerville', serif;
+    font-size: 14px;
+    line-height: 1.85;
+    color: var(--ink);
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    letter-spacing: 0.01em;
+  }
+  textarea#nda-input::placeholder { color: var(--ink-faint); font-style: italic; }
+
+  .rendered-output {
+    display: none;
+    font-family: 'Libre Baskerville', serif;
+    font-size: 14px;
+    line-height: 1.85;
+    color: var(--ink);
+    letter-spacing: 0.01em;
+    white-space: pre-wrap;
+  }
+
+  /* ── HIGHLIGHTS ── */
+  mark.flag {
+    background: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    padding: 1px 0;
+    transition: background 0.15s;
+    position: relative;
+  }
+  mark.flag-t1 {
+    background: rgba(192,57,43,0.10);
+    border-bottom-color: var(--red);
+  }
+  mark.flag-t2 {
+    background: rgba(192,122,26,0.10);
+    border-bottom-color: var(--amber);
+  }
+  mark.flag-t1:hover { background: rgba(192,57,43,0.20); }
+  mark.flag-t2:hover { background: rgba(192,122,26,0.20); }
+  mark.flag.active {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+  }
+  mark.flag-t1.active { outline-color: var(--red); }
+  mark.flag-t2.active { outline-color: var(--amber); }
+
+  /* ── SUMMARY BAR ── */
+  .summary-bar {
+    display: none;
+    align-items: center;
+    gap: 20px;
+    padding: 10px 28px;
+    background: var(--parchment-dark);
+    border-top: 1px solid var(--rule);
+    flex-shrink: 0;
+  }
+  .summary-bar.visible { display: flex; }
+  .summary-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+  .chip-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .chip-dot-red { background: var(--red); }
+  .chip-dot-amber { background: var(--amber); }
+  .chip-dot-green { background: var(--green); }
+
+  /* ── RIGHT PANEL ── */
+  .right-panel {
+    width: var(--panel-w);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--parchment-dark);
+    flex-shrink: 0;
+  }
+  .panel-header-title {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-muted);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .panel-header-sub {
+    font-size: 12px;
+    color: var(--ink-faint);
+  }
+
+  .panel-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .flag-card {
+    border: 1px solid var(--rule);
+    background: #fff;
+    cursor: pointer;
+    transition: all 0.15s;
+    overflow: hidden;
+  }
+  .flag-card:hover { border-color: var(--ink-muted); }
+  .flag-card.active-card { border-color: var(--red); box-shadow: 0 0 0 2px rgba(192,57,43,0.12); }
+  .flag-card.active-card-amber { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(192,122,26,0.12); }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 16px 12px;
+  }
+  .tier-badge {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 8px;
+    letter-spacing: 0.07em;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .badge-t1 { background: var(--red); color: #fff; }
+  .badge-t2 { background: var(--amber); color: #fff; }
+  .badge-ok { background: var(--green); color: #fff; }
+
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    flex: 1;
+  }
+  .card-found {
+    font-size: 12px;
+    font-family: 'Libre Baskerville', serif;
+    font-style: italic;
+    color: var(--ink-muted);
+    padding: 0 16px;
+    margin-bottom: 10px;
+    line-height: 1.6;
+    border-left: 3px solid var(--red-mid);
+    background: var(--red-light);
+    padding: 8px 12px 8px 14px;
+    margin: 0 16px 12px;
+  }
+  .card-found-amber {
+    border-left-color: #e0c080;
+    background: var(--amber-light);
+  }
+
+  .card-why {
+    font-size: 12px;
+    color: var(--ink-muted);
+    padding: 0 16px 10px;
+    line-height: 1.65;
+  }
+
+  .card-baseline-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--rule);
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-muted);
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    background: var(--parchment-dark);
+    transition: background 0.12s;
+  }
+  .card-baseline-toggle:hover { background: var(--parchment); }
+  .toggle-arrow { transition: transform 0.2s; }
+  .toggle-arrow.open { transform: rotate(90deg); }
+
+  .card-baseline {
+    display: none;
+    padding: 14px 16px;
+    border-top: 1px solid var(--rule);
+    background: var(--green-light);
+  }
+  .card-baseline.visible { display: block; }
+  .baseline-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: var(--green);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+  .baseline-text {
+    font-family: 'Libre Baskerville', serif;
+    font-size: 12px;
+    font-style: italic;
+    line-height: 1.7;
+    color: var(--ink);
+    border-left: 3px solid var(--green);
+    padding-left: 12px;
+  }
+
+  .ok-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border: 1px solid var(--rule);
+    background: var(--green-light);
+  }
+  .ok-label { font-size: 13px; font-weight: 500; color: var(--green); flex: 1; }
+  .ok-sub { font-size: 11px; font-family: 'DM Mono', monospace; color: var(--ink-faint); margin-top: 2px; }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    text-align: center;
+    padding: 40px;
+    gap: 12px;
+  }
+  .empty-state-icon {
+    font-size: 36px;
+    opacity: 0.25;
+  }
+  .empty-state-title {
+    font-family: 'Libre Baskerville', serif;
+    font-size: 15px;
+    color: var(--ink-muted);
+  }
+  .empty-state-sub {
+    font-size: 12px;
+    color: var(--ink-faint);
+    max-width: 240px;
+    line-height: 1.6;
+  }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span>NDA Analyzer</span>
+    <span class="logo-badge">DISCLOSING PARTY</span>
+  </div>
+  <div class="header-meta">SCOPE · DURATION · REMEDIES</div>
+</header>
+
+<div class="workspace">
+
+  <!-- LEFT -->
+  <div class="left-col">
+    <div class="toolbar">
+      <span class="toolbar-label" id="toolbar-label">Paste NDA text below</span>
+      <button class="btn btn-ghost" id="clear-btn" style="display:none" onclick="resetAll()">Clear</button>
+      <button class="btn btn-primary" id="analyze-btn" onclick="analyze()">Analyze NDA →</button>
+    </div>
+
+    <div class="editor-wrap" id="editor-wrap">
+      <textarea id="nda-input" placeholder="Paste the full NDA text here. The analyzer will flag scope gaps, weak exclusions, missing survival clauses, inadequate remedies provisions, and more — measured against your baseline standard terms."></textarea>
+      <div class="rendered-output" id="rendered-output"></div>
+    </div>
+
+    <div class="summary-bar" id="summary-bar">
+      <div class="summary-chip"><div class="chip-dot chip-dot-red"></div><span id="t1-count">0 Critical</span></div>
+      <div class="summary-chip"><div class="chip-dot chip-dot-amber"></div><span id="t2-count">0 Caution</span></div>
+      <div class="summary-chip"><div class="chip-dot chip-dot-green"></div><span id="ok-count">0 Clear</span></div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+    <div class="panel-header">
+      <div class="panel-header-title">Findings</div>
+      <div class="panel-header-sub" id="panel-sub">Run analysis to see results</div>
+    </div>
+    <div class="panel-scroll" id="panel-scroll">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-state-icon">⚖</div>
+        <div class="empty-state-title">No analysis yet</div>
+        <div class="empty-state-sub">Paste an NDA on the left and click Analyze to flag issues against your baseline.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// RED FLAG DEFINITIONS
+// Each rule has:
+//   id, tier (1=critical, 2=caution, 99=ok-if-present),
+//   title, why, baseline (your standard clause),
+//   detect(text) → { found: bool, excerpt: string|null }
+// ─────────────────────────────────────────────
+const FLAGS = [
+
+  // ══ TIER 1 ══
+
+  {
+    id: 'marked-only',
+    tier: 1,
+    title: 'Definition limited to marked/written disclosures only',
+    why: 'As Disclosing Party you share information verbally in meetings, demos, and calls. A definition requiring written "Confidential" stamps leaves all oral and unmarked disclosures unprotected.',
+    baseline: '"Confidential Information" means any and all information or data that has or could have commercial value or other utility in the business in which Disclosing Party is engaged, whether disclosed orally, in writing, or by any other means, whether or not marked or designated as "confidential."',
+    detect(text) {
+      const t = text.toLowerCase();
+      const narrow = (t.includes('marked') || t.includes('designated') || t.includes('labeled') || t.includes('stamped'))
+        && !t.includes('whether or not marked') && !t.includes('regardless of whether') && !t.includes('need not be marked');
+      if (!narrow) return { found: false };
+      const rx = /[^.]{0,120}(mark|designat|label|stamp)[^.]{0,120}/i;
+      const m = text.match(rx);
+      return { found: true, excerpt: m ? m[0].trim() : null };
+    }
+  },
+
+  {
+    id: 'oral-confirmation',
+    tier: 1,
+    title: 'Oral disclosures require written confirmation within X days',
+    why: 'A written-confirmation requirement for oral disclosures is a trap: miss the deadline on a single meeting and everything discussed is unprotected.',
+    baseline: 'Oral or visual disclosures shall be deemed Confidential Information without requirement of written confirmation or follow-up designation.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const found = (t.includes('oral') || t.includes('verbal')) &&
+        (t.includes('confirm') || t.includes('writing within') || t.includes('days of disclosure') || t.includes('followed by'));
+      if (!found) return { found: false };
+      const rx = /[^.]{0,100}(oral|verbal)[^.]{0,150}(confirm|writing within|days of)[^.]{0,80}/i;
+      const m = text.match(rx);
+      return { found: true, excerpt: m ? m[0].trim() : null };
+    }
+  },
+
+  {
+    id: 'residuals',
+    tier: 1,
+    title: 'Residuals clause present',
+    why: 'A residuals clause allows the Recipient to use anything retained in unaided human memory without restriction. This effectively nullifies protection for orally disclosed information, product roadmaps shared in demos, or anything observed during a site visit.',
+    baseline: 'This Agreement does not include a residuals exception. Recipient\'s obligations apply to all Confidential Information including any retained in memory.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const found = t.includes('residual') || (t.includes('unaided memory') || t.includes('retained in memory') || t.includes('human memory'));
+      if (!found) return { found: false };
+      const rx = /[^.]{0,60}residual[^.]{0,200}/i;
+      const m = text.match(rx);
+      return { found: true, excerpt: m ? m[0].trim() : null };
+    }
+  },
+
+  {
+    id: 'independent-dev-vague',
+    tier: 1,
+    title: 'Independent development exclusion lacks documentation requirement',
+    why: 'Without a requirement that independent development be documented prior to disclosure, a Recipient can claim anything they later develop was "independently developed," with no burden of proof on them.',
+    baseline: 'The exclusion for independently developed information applies only where Recipient can demonstrate by written records predating the disclosure that such information was developed without use of or reference to the Confidential Information.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const hasIndep = t.includes('independently developed') || t.includes('independent development');
+      if (!hasIndep) return { found: false };
+      const hasProof = t.includes('written record') || t.includes('prior record') || t.includes('can demonstrate') || t.includes('documentary evidence') || t.includes('predat');
+      if (!hasProof) {
+        const rx = /[^.]{0,60}independen[^.]{0,200}/i;
+        const m = text.match(rx);
+        return { found: true, excerpt: m ? m[0].trim() : null };
+      }
+      return { found: false };
+    }
+  },
+
+  {
+    id: 'permitted-purpose-vague',
+    tier: 1,
+    title: 'Permitted use is vague or overly broad',
+    why: '"Internal business purposes" or "Recipient\'s business" as the permitted use is essentially unlimited. It allows the Recipient to use your confidential information for any purpose they can internally rationalize.',
+    baseline: 'Recipient shall use the Confidential Information solely for [specifically defined purpose, e.g., evaluating a potential merger, partnership, or commercial relationship between the parties] and for no other purpose whatsoever.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const vague = /\b(internal business purposes?|recipient'?s business|its own business|general business)\b/.test(t);
+      if (!vague) return { found: false };
+      const rx = /[^.]{0,80}(internal business purposes?|recipient.{0,5}s business|its own business|general business)[^.]{0,120}/i;
+      const m = text.match(rx);
+      return { found: true, excerpt: m ? m[0].trim() : null };
+    }
+  },
+
+  {
+    id: 'no-irreparable-harm',
+    tier: 1,
+    title: 'No acknowledgment of irreparable harm / injunctive relief',
+    why: 'Without this, you must prove irreparable harm in court before getting emergency injunctive relief to stop a breach in progress — which is difficult and slow. The acknowledgment makes preliminary injunctions much easier to obtain.',
+    baseline: 'Recipient acknowledges that any breach of this Agreement will cause irreparable harm to Disclosing Party for which monetary damages would be an inadequate remedy, and that Disclosing Party shall be entitled to seek injunctive or other equitable relief without the requirement to post bond.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const found = t.includes('irreparable') || (t.includes('injunctive') && t.includes('harm'));
+      return { found: !found, excerpt: null };
+    }
+  },
+
+  // ══ TIER 2 ══
+
+  {
+    id: 'short-term',
+    tier: 2,
+    title: 'Confidentiality period under 3 years or not specified',
+    why: 'Short terms leave your information exposed shortly after a deal falls through. Trade secrets ideally survive indefinitely or are carved out from any term limit.',
+    baseline: 'Recipient\'s confidentiality obligations shall remain in effect for a period of five (5) years from the date of disclosure, provided that obligations with respect to trade secrets shall survive indefinitely or until such information enters the public domain through no fault of Recipient.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const m2 = /\b(one|1|two|2)\s*(year|yr)/i.test(t);
+      if (m2) {
+        const rx = /[^.]{0,60}(one|1|two|2)\s*(year|yr)[^.]{0,120}/i;
+        const m = text.match(rx);
+        return { found: true, excerpt: m ? m[0].trim() : null };
+      }
+      const hasAnyTerm = /\b\d+\s*(year|yr)\b/i.test(t);
+      if (!hasAnyTerm) return { found: true, excerpt: 'No confidentiality term specified.' };
+      return { found: false };
+    }
+  },
+
+  {
+    id: 'no-survival',
+    tier: 2,
+    title: 'No survival clause upon termination',
+    why: 'If confidentiality obligations do not explicitly survive termination of the agreement, a Recipient could argue their obligations ended when the deal or engagement ended.',
+    baseline: 'The confidentiality obligations of this Agreement shall survive any expiration or termination of this Agreement and shall remain binding for the period set forth herein.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const found = t.includes('survive') || t.includes('survival') || t.includes('survives termination') || t.includes('upon termination');
+      return { found: !found, excerpt: null };
+    }
+  },
+
+  {
+    id: 'affiliate-disclosure',
+    tier: 2,
+    title: 'Disclosure to affiliates/contractors without equivalent restrictions',
+    why: 'Broad affiliate disclosure rights without a requirement that those parties be bound by equivalent terms creates a hole: the Recipient can route your information through a subsidiary with no confidentiality obligations.',
+    baseline: 'Recipient may disclose Confidential Information to its employees, agents, or contractors who have a need to know, provided that each such person is bound by written confidentiality obligations at least as protective as those in this Agreement.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const hasAffiliate = t.includes('affiliate') || t.includes('subsidiary') || t.includes('contractor') || t.includes('third party');
+      if (!hasAffiliate) return { found: false };
+      const hasProtection = t.includes('bound by') || t.includes('equivalent terms') || t.includes('at least as protective') || t.includes('same obligations') || t.includes('written confidentiality') || t.includes('need to know');
+      if (!hasProtection) {
+        const rx = /[^.]{0,60}(affiliate|subsidiar|contractor|third.{0,5}part)[^.]{0,200}/i;
+        const m = text.match(rx);
+        return { found: true, excerpt: m ? m[0].trim() : null };
+      }
+      return { found: false };
+    }
+  },
+
+  {
+    id: 'no-compelled-notice',
+    tier: 2,
+    title: 'No advance notice requirement before compelled disclosure',
+    why: 'Without a notice requirement, the Recipient can respond to a subpoena or court order and disclose your confidential information before you have any opportunity to seek a protective order.',
+    baseline: 'If Recipient is required by law, regulation, or court order to disclose Confidential Information, Recipient shall provide Disclosing Party with prompt written notice prior to such disclosure (to the extent legally permissible) to allow Disclosing Party to seek a protective order or other appropriate relief.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const hasCompelled = t.includes('compelled') || t.includes('required by law') || t.includes('court order') || t.includes('legal process') || t.includes('subpoena');
+      if (!hasCompelled) return { found: true, excerpt: 'No compelled-disclosure provision found.' };
+      const hasNotice = t.includes('prior notice') || t.includes('advance notice') || t.includes('notify') || t.includes('written notice') || t.includes('protective order');
+      if (!hasNotice) {
+        const rx = /[^.]{0,80}(compelled|required by law|court order|subpoena)[^.]{0,200}/i;
+        const m = text.match(rx);
+        return { found: true, excerpt: m ? m[0].trim() : null };
+      }
+      return { found: false };
+    }
+  },
+
+  {
+    id: 'no-return-destroy',
+    tier: 2,
+    title: 'Return/destruction obligations lack deadline or certification',
+    why: 'Without a deadline and a certification requirement, the Recipient can hold your information indefinitely after termination with no mechanism for you to confirm it has been purged.',
+    baseline: 'Upon Disclosing Party\'s written request or termination of this Agreement, Recipient shall promptly (and in any event within ten (10) business days) return or destroy all Confidential Information and certify in writing that it has done so.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const hasReturn = t.includes('return') || t.includes('destroy') || t.includes('destruction');
+      if (!hasReturn) return { found: true, excerpt: 'No return or destruction provision found.' };
+      const hasCert = t.includes('certif') || t.includes('written confirmation') || t.includes('confirm in writing');
+      const hasDeadline = /\d+\s*(business\s*)?days/.test(t) && (t.includes('return') || t.includes('destroy'));
+      if (!hasCert || !hasDeadline) {
+        const rx = /[^.]{0,60}(return|destroy|destruction)[^.]{0,200}/i;
+        const m = text.match(rx);
+        return { found: true, excerpt: m ? m[0].trim() : null };
+      }
+      return { found: false };
+    }
+  },
+
+  {
+    id: 'liability-cap',
+    tier: 2,
+    title: 'Liability cap may cover confidentiality breach',
+    why: 'A general limitation of liability can be argued by the Recipient to cap damages for a confidentiality breach. Confidentiality obligations should be expressly carved out from any cap.',
+    baseline: 'Notwithstanding any limitation of liability in this Agreement, no limitation shall apply to damages arising from a breach of the confidentiality obligations set forth herein.',
+    detect(text) {
+      const t = text.toLowerCase();
+      const hasCap = t.includes('limitation of liability') || t.includes('limit of liability') || t.includes('liability cap') || t.includes('in no event shall') || t.includes('aggregate liability');
+      if (!hasCap) return { found: false };
+      const hasCarveout = t.includes('except') && (t.includes('confidential') || t.includes('breach')) && t.includes('limitation');
+      if (!hasCarveout) {
+        const rx = /[^.]{0,60}(limitation of liability|liability cap|in no event shall|aggregate liability)[^.]{0,200}/i;
+        const m = text.match(rx);
+        return { found: true, excerpt: m ? m[0].trim() : null };
+      }
+      return { found: false };
+    }
+  },
+
+];
+
+// ─────────────────────────────────────────────
+// POSITIVES — things we want to confirm are present
+// ─────────────────────────────────────────────
+const POSITIVES = [
+  {
+    id: 'broad-definition',
+    title: 'Broad definition of Confidential Information',
+    check(t) {
+      return (t.includes('whether or not marked') || t.includes('regardless of whether') || t.includes('need not be marked')) &&
+             (t.includes('oral') || t.includes('verbal'));
+    }
+  },
+  {
+    id: 'trade-secret-carveout',
+    title: 'Trade secrets carved out from term limit',
+    check(t) {
+      return (t.includes('trade secret') && (t.includes('indefinitely') || t.includes('survive') || t.includes('no time limit')));
+    }
+  },
+  {
+    id: 'injunctive-relief',
+    title: 'Injunctive relief / irreparable harm acknowledged',
+    check(t) { return t.includes('irreparable') || (t.includes('injunctive') && t.includes('harm')); }
+  },
+];
+
+// ─────────────────────────────────────────────
+// ANALYZE
+// ─────────────────────────────────────────────
+let activeId = null;
+
+function analyze() {
+  const raw = document.getElementById('nda-input').value.trim();
+  if (!raw) { alert('Please paste the NDA text first.'); return; }
+
+  const results = FLAGS.map(f => {
+    const r = f.detect(raw);
+    return { flag: f, triggered: r.found, excerpt: r.excerpt };
+  });
+
+  const positives = POSITIVES.filter(p => p.check(raw.toLowerCase()));
+
+  renderHighlights(raw, results);
+  renderPanel(results, positives);
+  updateSummary(results, positives);
+
+  document.getElementById('toolbar-label').textContent = 'Click a highlighted passage to jump to its finding';
+  document.getElementById('clear-btn').style.display = '';
+  document.getElementById('nda-input').style.display = 'none';
+  document.getElementById('rendered-output').style.display = 'block';
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('summary-bar').classList.add('visible');
+}
+
+// ─────────────────────────────────────────────
+// HIGHLIGHT RENDER
+// ─────────────────────────────────────────────
+function renderHighlights(text, results) {
+  const out = document.getElementById('rendered-output');
+
+  // Build a list of ranges to highlight
+  let segments = []; // {start, end, id, tier}
+
+  results.forEach(r => {
+    if (!r.triggered || !r.excerpt) return;
+    const idx = text.toLowerCase().indexOf(r.excerpt.toLowerCase());
+    if (idx < 0) return;
+    segments.push({ start: idx, end: idx + r.excerpt.length, id: r.flag.id, tier: r.flag.tier });
+  });
+
+  // Sort by start, resolve overlaps simply (first wins)
+  segments.sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const seg of segments) {
+    if (merged.length && seg.start < merged[merged.length - 1].end) continue;
+    merged.push(seg);
+  }
+
+  // Build HTML
+  let html = '';
+  let cursor = 0;
+  for (const seg of merged) {
+    html += esc(text.slice(cursor, seg.start));
+    const cls = `flag flag-t${seg.tier}`;
+    html += `<mark class="${cls}" data-id="${seg.id}" onclick="activateCard('${seg.id}', this)">${esc(text.slice(seg.start, seg.end))}</mark>`;
+    cursor = seg.end;
+  }
+  html += esc(text.slice(cursor));
+  out.innerHTML = html;
+}
+
+function esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─────────────────────────────────────────────
+// PANEL RENDER
+// ─────────────────────────────────────────────
+function renderPanel(results, positives) {
+  const panel = document.getElementById('panel-scroll');
+  let html = '';
+
+  const triggered = results.filter(r => r.triggered);
+  const t1 = triggered.filter(r => r.flag.tier === 1);
+  const t2 = triggered.filter(r => r.flag.tier === 2);
+
+  if (t1.length) {
+    html += `<div style="font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.07em;color:var(--red);text-transform:uppercase;padding:4px 0 2px;border-bottom:1px solid var(--red-mid);margin-bottom:4px;">Critical — ${t1.length} issue${t1.length>1?'s':''}</div>`;
+    t1.forEach(r => { html += buildCard(r, 1); });
+  }
+
+  if (t2.length) {
+    html += `<div style="font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.07em;color:var(--amber);text-transform:uppercase;padding:${t1.length?'14px':4}px 0 2px;border-bottom:1px solid #e0c080;margin-bottom:4px;">Caution — ${t2.length} issue${t2.length>1?'s':''}</div>`;
+    t2.forEach(r => { html += buildCard(r, 2); });
+  }
+
+  if (positives.length) {
+    html += `<div style="font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.07em;color:var(--green);text-transform:uppercase;padding:14px 0 2px;border-bottom:1px solid #b8ddc8;margin-bottom:4px;">Looks Good — ${positives.length}</div>`;
+    positives.forEach(p => {
+      html += `<div class="ok-card"><div class="tier-badge badge-ok">✓</div><div><div class="ok-label">${p.title}</div></div></div>`;
+    });
+  }
+
+  if (!triggered.length && !positives.length) {
+    html = `<div class="empty-state"><div class="empty-state-icon">✓</div><div class="empty-state-title">No issues detected</div><div class="empty-state-sub">The pattern matching did not flag any known issues. Review manually for context-specific risks.</div></div>`;
+  }
+
+  panel.innerHTML = html;
+  document.getElementById('panel-sub').textContent = `${triggered.length} issue${triggered.length!==1?'s':''} flagged`;
+}
+
+function buildCard(r, tier) {
+  const f = r.flag;
+  const borderClass = tier === 1 ? 'active-card' : 'active-card-amber';
+  const badgeCls = `badge-t${tier}`;
+  const tierLabel = tier === 1 ? 'CRITICAL' : 'CAUTION';
+  const excerptClass = tier === 2 ? 'card-found card-found-amber' : 'card-found';
+
+  let excerptHtml = '';
+  if (r.excerpt) {
+    excerptHtml = `<div class="${excerptClass}">"…${esc(r.excerpt.slice(0,200))}…"</div>`;
+  } else {
+    excerptHtml = `<div class="${excerptClass}" style="font-style:normal;font-family:'Instrument Sans',sans-serif;font-size:11px;">Clause not found in document.</div>`;
+  }
+
+  return `
+  <div class="flag-card" id="card-${f.id}" onclick="activateCard('${f.id}', null)">
+    <div class="card-head">
+      <span class="tier-badge ${badgeCls}">${tierLabel}</span>
+      <span class="card-title">${f.title}</span>
+    </div>
+    ${excerptHtml}
+    <div class="card-why">${f.why}</div>
+    <div class="card-baseline-toggle" onclick="toggleBaseline(event,'${f.id}')">
+      <span class="toggle-arrow" id="arrow-${f.id}">▶</span>
+      <span>Show baseline clause</span>
+    </div>
+    <div class="card-baseline" id="baseline-${f.id}">
+      <div class="baseline-label">Your Standard Clause</div>
+      <div class="baseline-text">${esc(f.baseline)}</div>
+    </div>
+  </div>`;
+}
+
+// ─────────────────────────────────────────────
+// INTERACTIONS
+// ─────────────────────────────────────────────
+function toggleBaseline(e, id) {
+  e.stopPropagation();
+  const bl = document.getElementById(`baseline-${id}`);
+  const arrow = document.getElementById(`arrow-${id}`);
+  if (bl.classList.contains('visible')) {
+    bl.classList.remove('visible');
+    arrow.classList.remove('open');
+  } else {
+    bl.classList.add('visible');
+    arrow.classList.add('open');
+  }
+}
+
+function activateCard(id, markEl) {
+  // clear previous
+  document.querySelectorAll('.flag-card').forEach(c => c.classList.remove('active-card','active-card-amber'));
+  document.querySelectorAll('mark.flag').forEach(m => m.classList.remove('active'));
+
+  // activate card
+  const card = document.getElementById(`card-${id}`);
+  if (card) {
+    const tier = card.querySelector('.tier-badge')?.classList.contains('badge-t1') ? 1 : 2;
+    card.classList.add(tier === 1 ? 'active-card' : 'active-card-amber');
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // activate mark
+  if (markEl) {
+    markEl.classList.add('active');
+  } else {
+    document.querySelectorAll(`mark[data-id="${id}"]`).forEach(m => m.classList.add('active'));
+  }
+
+  activeId = id;
+}
+
+function updateSummary(results, positives) {
+  const t1 = results.filter(r => r.triggered && r.flag.tier === 1).length;
+  const t2 = results.filter(r => r.triggered && r.flag.tier === 2).length;
+  document.getElementById('t1-count').textContent = `${t1} Critical`;
+  document.getElementById('t2-count').textContent = `${t2} Caution`;
+  document.getElementById('ok-count').textContent = `${positives.length} Clear`;
+}
+
+function resetAll() {
+  document.getElementById('nda-input').value = '';
+  document.getElementById('nda-input').style.display = '';
+  document.getElementById('rendered-output').style.display = 'none';
+  document.getElementById('rendered-output').innerHTML = '';
+  document.getElementById('summary-bar').classList.remove('visible');
+  document.getElementById('toolbar-label').textContent = 'Paste NDA text below';
+  document.getElementById('clear-btn').style.display = 'none';
+  document.getElementById('panel-scroll').innerHTML = `
+    <div class="empty-state" id="empty-state">
+      <div class="empty-state-icon">⚖</div>
+      <div class="empty-state-title">No analysis yet</div>
+      <div class="empty-state-sub">Paste an NDA on the left and click Analyze to flag issues against your baseline.</div>
+    </div>`;
+  document.getElementById('panel-sub').textContent = 'Run analysis to see results';
+  activeId = null;
+}
+</script>
+</body>
+</html>
